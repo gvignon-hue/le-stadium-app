@@ -4726,6 +4726,14 @@ function SettingsTab({ onCascade, eventEntries, employees, saveEmployees, eventG
     await saveEmployees(employees.filter((e) => e.id !== id));
     setConfirmId(null);
   }
+  async function moveEmployee(id, dir) {
+    const i = employees.findIndex((e) => e.id === id);
+    const j = i + dir;
+    if (i < 0 || j < 0 || j >= employees.length) return;
+    const next = [...employees];
+    [next[i], next[j]] = [next[j], next[i]];
+    await saveEmployees(next);
+  }
   async function toggleComm(id) {
     await saveEmployees(employees.map((e) => (e.id === id ? { ...e, doesComm: !e.doesComm } : e)));
   }
@@ -4733,14 +4741,18 @@ function SettingsTab({ onCascade, eventEntries, employees, saveEmployees, eventG
   return (
     <div>
       <div className="font-bold text-emerald-900 mb-1" style={oswald}>Employés</div>
-      <p className="text-xs text-slate-400 mb-3">Les employés ajoutés ici apparaissent dans le sélecteur de profil (pour badger) et comme lignes dans le planning. Le bouton "Communication" détermine qui peut recevoir des actions dans l'onglet Communication (les managers y ont toujours accès).</p>
+      <p className="text-xs text-slate-400 mb-3">Les employés ajoutés ici apparaissent dans le sélecteur de profil (pour badger) et comme lignes dans le planning, dans l'ordre de cette liste (flèches ↑ ↓ pour le changer). Le bouton "Communication" détermine qui peut recevoir des actions dans l'onglet Communication (les managers y ont toujours accès).</p>
 
       <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 mb-4">
-        {employees.map((emp) => {
+        {employees.map((emp, idx) => {
           const c = EMP_PALETTE[emp.colorIdx % EMP_PALETTE.length];
           return (
             <div key={emp.id} className="flex flex-wrap items-center justify-between px-3 py-2.5 gap-2">
               <div className="flex items-center gap-2 min-w-0">
+                <div className="flex flex-col shrink-0">
+                  <button type="button" onClick={() => moveEmployee(emp.id, -1)} disabled={idx === 0} aria-label="Monter" title="Monter dans le planning" className={idx === 0 ? "text-slate-200" : "text-slate-500"}><ChevronUp size={16} /></button>
+                  <button type="button" onClick={() => moveEmployee(emp.id, 1)} disabled={idx === employees.length - 1} aria-label="Descendre" title="Descendre dans le planning" className={idx === employees.length - 1 ? "text-slate-200" : "text-slate-500"}><ChevronDown size={16} /></button>
+                </div>
                 <button type="button" onClick={() => setColorEditId(colorEditId === emp.id ? null : emp.id)} title="Changer la couleur" aria-label="Changer la couleur" className={"w-4 h-4 rounded-full shrink-0 " + c.bg} />
                 {renameId === emp.id ? (
                   <input autoFocus value={renameText} onChange={(e) => setRenameText(e.target.value)}
