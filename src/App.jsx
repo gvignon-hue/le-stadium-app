@@ -894,6 +894,48 @@ export default function App() {
     await runRecurring();
   }, [runRecurring]);
 
+  const [planVer, setPlanVer] = useState(0);
+  // Renomme (newName) ou supprime (newName = null) une personne partout : planning, congés, to do, communication, récurrences, règles
+  async function cascadeEmployee(oldName, newName) {
+    const ALL = "Tout le monde";
+    const mapNames = (arr) => { const out = []; for (const n of arr || []) { const v = n === oldName ? newName : n; if (v && !out.includes(v)) out.push(v); } return out; };
+    const fixAssignees = (a) => {
+      let r = a;
+      if ((a.assignees || []).includes(oldName)) { const l = mapNames(a.assignees); r = { ...r, assignees: l.length ? l : [ALL] }; }
+      if (a.assignee === oldName) r = { ...r, assignee: newName || ALL };
+      if (a.doneBy === oldName) r = { ...r, doneBy: newName || null };
+      return r;
+    };
+    const touches = (a) => (a.assignees || []).includes(oldName) || a.assignee === oldName || a.doneBy === oldName;
+    if ((actions || []).some(touches)) await saveActions(actions.map(fixAssignees));
+    if ((managerActions || []).some(touches)) await saveManagerActions(managerActions.map(fixAssignees));
+    if ((commActions || []).some((a) => touches(a) || (a.channels || []).some((c) => c.doneBy === oldName))) {
+      await saveCommActions(commActions.map((a) => ({ ...fixAssignees(a), channels: (a.channels || []).map((c) => (c.doneBy === oldName ? { ...c, doneBy: newName || null } : c)) })));
+    }
+    if ((recTodo || []).some(touches)) await saveRecTodo(recTodo.map(fixAssignees));
+    if ((recComm || []).some(touches)) await saveRecComm(recComm.map(fixAssignees));
+    const types = (commRules && commRules.types) || {};
+    if (Object.values(types).some((t) => t && t.assignee === oldName)) {
+      const nt = {};
+      Object.keys(types).forEach((k) => { nt[k] = types[k] && types[k].assignee === oldName ? { ...types[k], assignee: newName || ALL } : types[k]; });
+      await saveCommRules({ ...commRules, types: nt });
+    }
+    if ((markers || []).some((m) => m.employee === oldName)) {
+      await saveMarkers(newName ? markers.map((m) => (m.employee === oldName ? { ...m, employee: newName } : m)) : markers.filter((m) => m.employee !== oldName));
+    }
+    const rows = await storageListByPrefix("planning:");
+    for (const row of rows) {
+      const arr = Array.isArray(row.value) ? row.value : null;
+      if (!arr || !arr.some((x) => x.employee === oldName)) continue;
+      await storageSet(row.key, newName ? arr.map((x) => (x.employee === oldName ? { ...x, employee: newName } : x)) : arr.filter((x) => x.employee !== oldName));
+    }
+    setPlanVer((v) => v + 1);
+    if (profile && profile.name === oldName) {
+      if (newName) setProfile({ ...profile, name: newName });
+      else setProfile({ name: "Équipe", role: "employe", generic: true });
+    }
+  }
+
   const todayKey = isoDate(now);
   useEffect(() => {
     const t = setTimeout(() => runRecurring(), 700);
@@ -984,14 +1026,14 @@ export default function App() {
         )}
 
         {profile && (
-          <AppBody tabsSlot={tabsSlot} stockOthers={stockOthers} saveStockOthers={saveStockOthers} commRules={commRules} saveCommRules={saveCommRules} recTodo={recTodo} saveRecTodo={saveRecTodo} recComm={recComm} saveRecComm={saveRecComm} profile={profile} isManager={isManager} activeTab={activeTab} setActiveTab={setActiveTab} oswald={oswald} actions={actions} saveActions={saveActions} managerActions={managerActions} saveManagerActions={saveManagerActions} commActions={commActions} saveCommActions={saveCommActions} projects={projects} saveProjects={saveProjects} employees={employees} saveEmployees={saveEmployees} markers={markers} saveMarkers={saveMarkers} stockProducts={stockProducts} saveStockProducts={saveStockProducts} stockChecked={stockChecked} saveStockChecked={saveStockChecked} stockQty={stockQty} saveStockQty={saveStockQty} eventEntries={eventEntries} saveEventEntries={saveEventEntries} eventGroups={eventGroups} saveEventGroups={saveEventGroups} commDisabledTypes={commDisabledTypes} saveCommDisabledTypes={saveCommDisabledTypes} notes={notes} saveNotes={saveNotes} />
+          <AppBody planVer={planVer} cascadeEmployee={cascadeEmployee} tabsSlot={tabsSlot} stockOthers={stockOthers} saveStockOthers={saveStockOthers} commRules={commRules} saveCommRules={saveCommRules} recTodo={recTodo} saveRecTodo={saveRecTodo} recComm={recComm} saveRecComm={saveRecComm} profile={profile} isManager={isManager} activeTab={activeTab} setActiveTab={setActiveTab} oswald={oswald} actions={actions} saveActions={saveActions} managerActions={managerActions} saveManagerActions={saveManagerActions} commActions={commActions} saveCommActions={saveCommActions} projects={projects} saveProjects={saveProjects} employees={employees} saveEmployees={saveEmployees} markers={markers} saveMarkers={saveMarkers} stockProducts={stockProducts} saveStockProducts={saveStockProducts} stockChecked={stockChecked} saveStockChecked={saveStockChecked} stockQty={stockQty} saveStockQty={saveStockQty} eventEntries={eventEntries} saveEventEntries={saveEventEntries} eventGroups={eventGroups} saveEventGroups={saveEventGroups} commDisabledTypes={commDisabledTypes} saveCommDisabledTypes={saveCommDisabledTypes} notes={notes} saveNotes={saveNotes} />
         )}
       </main>
     </div>
   );
 }
 
-function AppBody({ tabsSlot, stockOthers, saveStockOthers, commRules, saveCommRules, recTodo, saveRecTodo, recComm, saveRecComm, profile, isManager, activeTab, setActiveTab, oswald, actions, saveActions, managerActions, saveManagerActions, commActions, saveCommActions, projects, saveProjects, employees, saveEmployees, markers, saveMarkers, stockProducts, saveStockProducts, stockChecked, saveStockChecked, stockQty, saveStockQty, eventEntries, saveEventEntries, eventGroups, saveEventGroups, commDisabledTypes, saveCommDisabledTypes, notes, saveNotes }) {
+function AppBody({ planVer, cascadeEmployee, tabsSlot, stockOthers, saveStockOthers, commRules, saveCommRules, recTodo, saveRecTodo, recComm, saveRecComm, profile, isManager, activeTab, setActiveTab, oswald, actions, saveActions, managerActions, saveManagerActions, commActions, saveCommActions, projects, saveProjects, employees, saveEmployees, markers, saveMarkers, stockProducts, saveStockProducts, stockChecked, saveStockChecked, stockQty, saveStockQty, eventEntries, saveEventEntries, eventGroups, saveEventGroups, commDisabledTypes, saveCommDisabledTypes, notes, saveNotes }) {
   const todayISO = isoDate(new Date());
   const pendingOwnActions = actions.filter((a) => !a.done && hasAssignee(a, profile.name)).length;
   const pendingManagerActions = isManager ? managerActions.filter((a) => !a.done && hasAssignee(a, profile.name)).length : 0;
@@ -1056,7 +1098,7 @@ function AppBody({ tabsSlot, stockOthers, saveStockOthers, commRules, saveCommRu
       </div>
       , tabsSlot)}
 
-      {activeTab === "planning" && <PlanningTab profile={profile} isManager={isManager} oswald={oswald} employees={employees} markers={markers} saveMarkers={saveMarkers} eventEntries={eventEntries} actions={actions} commActions={commActions} />}
+      {activeTab === "planning" && <PlanningTab key={planVer} profile={profile} isManager={isManager} oswald={oswald} employees={employees} markers={markers} saveMarkers={saveMarkers} eventEntries={eventEntries} actions={actions} commActions={commActions} />}
       {activeTab === "evenement" && <EvenementTab employees={employees} profile={profile} actions={actions} saveActions={saveActions} eventEntries={eventEntries} saveEventEntries={saveEventEntries} eventGroups={eventGroups} oswald={oswald} />}
       {activeTab === "communication" && <CommunicationTab profile={profile} isManager={isManager} commActions={commActions} saveCommActions={saveCommActions} eventEntries={eventEntries} eventGroups={eventGroups} employees={employees} commDisabledTypes={commDisabledTypes} commRules={commRules} saveCommRules={saveCommRules} recComm={recComm} saveRecComm={saveRecComm} oswald={oswald} />}
       {activeTab === "ouverture" && <ChecklistTab type="ouverture" title="Process ouverture" seed={OUVERTURE_SEED} isManager={isManager} profile={profile} oswald={oswald} />}
@@ -1065,7 +1107,7 @@ function AppBody({ tabsSlot, stockOthers, saveStockOthers, commRules, saveCommRu
       {activeTab === "stock" && <StockTab products={stockProducts} saveProducts={saveStockProducts} checked={stockChecked} saveChecked={saveStockChecked} qty={stockQty} saveQty={saveStockQty} others={stockOthers} saveOthers={saveStockOthers} oswald={oswald} />}
       {activeTab === "cp" && isManager && <CPTab markers={markers} employees={employees} oswald={oswald} />}
       {activeTab === "historique" && isManager && <HistoriqueTab oswald={oswald} />}
-      {activeTab === "reglages" && isManager && <SettingsTab eventEntries={eventEntries} employees={employees} saveEmployees={saveEmployees} eventGroups={eventGroups} saveEventGroups={saveEventGroups} saveActions={saveActions} saveEventEntries={saveEventEntries} commDisabledTypes={commDisabledTypes} saveCommDisabledTypes={saveCommDisabledTypes} oswald={oswald} />}
+      {activeTab === "reglages" && isManager && <SettingsTab onCascade={cascadeEmployee} eventEntries={eventEntries} employees={employees} saveEmployees={saveEmployees} eventGroups={eventGroups} saveEventGroups={saveEventGroups} saveActions={saveActions} saveEventEntries={saveEventEntries} commDisabledTypes={commDisabledTypes} saveCommDisabledTypes={saveCommDisabledTypes} oswald={oswald} />}
       {activeTab === "notes" && <NotesTab profile={profile} notes={notes} saveNotes={saveNotes} oswald={oswald} />}
       {activeTab === "tournoi" && <TournoiTab />}
     </div>
@@ -4634,10 +4676,35 @@ function CPTab({ markers, employees, oswald }) {
 
 /* ---------------- RÉGLAGES ---------------- */
 
-function SettingsTab({ eventEntries, employees, saveEmployees, eventGroups, saveEventGroups, saveActions, saveEventEntries, commDisabledTypes, saveCommDisabledTypes, oswald }) {
+function SettingsTab({ onCascade, eventEntries, employees, saveEmployees, eventGroups, saveEventGroups, saveActions, saveEventEntries, commDisabledTypes, saveCommDisabledTypes, oswald }) {
   const [name, setName] = useState("");
   const [confirmId, setConfirmId] = useState(null);
   const [error, setError] = useState("");
+  const [newColor, setNewColor] = useState(null);
+  const [colorEditId, setColorEditId] = useState(null);
+  const [renameId, setRenameId] = useState(null);
+  const [renameText, setRenameText] = useState("");
+
+  const renameDone = useRef(false);
+  async function commitRename(emp) {
+    if (renameDone.current) return;
+    renameDone.current = true;
+    const t = renameText.trim();
+    if (!t || t === emp.name) { setRenameId(null); return; }
+    if (employees.some((e) => e.id !== emp.id && e.name.toLowerCase() === t.toLowerCase())) { setError("Ce prénom existe déjà."); renameDone.current = false; return; }
+    await onCascade(emp.name, t);
+    await saveEmployees(employees.map((e) => (e.id === emp.id ? { ...e, name: t } : e)));
+    setRenameId(null);
+    setError("");
+  }
+  const palette = (current, onPick) => (
+    <div className="flex flex-wrap gap-1.5">
+      {EMP_PALETTE.map((col, i) => (
+        <button key={i} type="button" onClick={() => onPick(i)} aria-label={"Couleur " + (i + 1)}
+          className={"w-6 h-6 rounded-full " + col.bg + (current === i ? " ring-2 ring-offset-2 ring-emerald-700" : "")} />
+      ))}
+    </div>
+  );
 
   async function addEmployee() {
     const trimmed = name.trim();
@@ -4646,13 +4713,16 @@ function SettingsTab({ eventEntries, employees, saveEmployees, eventGroups, save
       setError("Cet employé existe déjà.");
       return;
     }
-    const colorIdx = employees.length % EMP_PALETTE.length;
+    const colorIdx = newColor !== null ? newColor : employees.length % EMP_PALETTE.length;
     const next = [...employees, { id: "emp-" + Date.now(), name: trimmed, colorIdx, weeklyHours: 35 }];
     await saveEmployees(next);
     setName("");
+    setNewColor(null);
     setError("");
   }
   async function removeEmployee(id) {
+    const emp = employees.find((e) => e.id === id);
+    if (emp) await onCascade(emp.name, null);
     await saveEmployees(employees.filter((e) => e.id !== id));
     setConfirmId(null);
   }
@@ -4669,10 +4739,20 @@ function SettingsTab({ eventEntries, employees, saveEmployees, eventGroups, save
         {employees.map((emp) => {
           const c = EMP_PALETTE[emp.colorIdx % EMP_PALETTE.length];
           return (
-            <div key={emp.id} className="flex items-center justify-between px-3 py-2.5 gap-2">
+            <div key={emp.id} className="flex flex-wrap items-center justify-between px-3 py-2.5 gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className={"w-3 h-3 rounded-full shrink-0 " + c.bg} />
-                <span className="text-sm font-semibold text-slate-700 truncate">{emp.name}</span>
+                <button type="button" onClick={() => setColorEditId(colorEditId === emp.id ? null : emp.id)} title="Changer la couleur" aria-label="Changer la couleur" className={"w-4 h-4 rounded-full shrink-0 " + c.bg} />
+                {renameId === emp.id ? (
+                  <input autoFocus value={renameText} onChange={(e) => setRenameText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") commitRename(emp); if (e.key === "Escape") { renameDone.current = true; setRenameId(null); } }}
+                    onBlur={() => commitRename(emp)}
+                    className="border border-slate-300 rounded px-2 py-0.5 text-sm font-semibold w-32" />
+                ) : (
+                  <>
+                    <span className="text-sm font-semibold text-slate-700 truncate">{emp.name}</span>
+                    <button type="button" onClick={() => { renameDone.current = false; setRenameId(emp.id); setRenameText(emp.name); }} title="Modifier le prénom" aria-label="Modifier le prénom" className="text-slate-400 shrink-0"><Pencil size={14} /></button>
+                  </>
+                )}
               </div>
               <div className="flex items-center gap-2 shrink-0">
                 <WeeklyHoursInput value={emp.weeklyHours ?? 35} onCommit={(v) => saveEmployees(employees.map((e) => (e.id === emp.id ? { ...e, weeklyHours: v } : e)))} />
@@ -4684,7 +4764,7 @@ function SettingsTab({ eventEntries, employees, saveEmployees, eventGroups, save
                 </button>
                 {confirmId === emp.id ? (
                   <div className="flex items-center gap-2">
-                    <span className="text-xs text-slate-400">Supprimer ?</span>
+                    <span className="text-xs text-slate-400">Supprimer partout ?</span>
                     <button onClick={() => removeEmployee(emp.id)} className="text-xs font-bold text-rose-600">Oui</button>
                     <button onClick={() => setConfirmId(null)} className="text-xs text-slate-400">Annuler</button>
                   </div>
@@ -4692,12 +4772,19 @@ function SettingsTab({ eventEntries, employees, saveEmployees, eventGroups, save
                   <button onClick={() => setConfirmId(emp.id)} className="text-slate-400"><Trash2 size={16} /></button>
                 )}
               </div>
+              {colorEditId === emp.id && (
+                <div className="basis-full pt-2">{palette(emp.colorIdx % EMP_PALETTE.length, (i) => { saveEmployees(employees.map((e) => (e.id === emp.id ? { ...e, colorIdx: i } : e))); setColorEditId(null); })}</div>
+              )}
             </div>
           );
         })}
         {employees.length === 0 && <div className="px-3 py-4 text-sm text-slate-400 text-center">Aucun employé pour l'instant.</div>}
       </div>
 
+      <div className="flex items-center gap-2 mb-2">
+        <span className="text-xs text-slate-400 shrink-0">Couleur</span>
+        {palette(newColor !== null ? newColor : employees.length % EMP_PALETTE.length, setNewColor)}
+      </div>
       <div className="flex gap-2">
         <input
           value={name}
@@ -4713,7 +4800,7 @@ function SettingsTab({ eventEntries, employees, saveEmployees, eventGroups, save
       {error && <div className="text-rose-600 text-xs mt-2">{error}</div>}
 
       <p className="text-xs text-slate-400 mt-4">
-        Supprimer un employé le retire du sélecteur de profil et des lignes du planning ; les créneaux déjà enregistrés à son nom restent en mémoire et réapparaissent si vous le rajoutez.
+        Supprimer un employé le retire partout : sélecteur de profil, planning (créneaux, CP, cours), actions to do, communication, tâches récurrentes et règles. Les actions qui lui étaient attribuées passent à « Tout le monde ». Modifier un prénom met à jour tout l'historique.
       </p>
 
       <EventGroupsSection eventGroups={eventGroups} saveEventGroups={saveEventGroups} oswald={oswald} />
