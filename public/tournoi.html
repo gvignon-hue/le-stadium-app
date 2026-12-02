@@ -205,6 +205,9 @@ input.hm{width:90px}
 #pres .pwrap{position:absolute;left:0;top:0}
 #pres .bracket{overflow:visible;padding:0}
 #pres .round{min-width:260px;flex:0 0 260px}
+#pres.stretch .bracket{width:100%}
+#pres.stretch .round{flex:1 1 260px}
+#pres.stretch .pcontent>div{width:100%}
 #pres .subtab{margin:0}
 #pres .side{height:auto!important;min-height:36px}
 #pres .side .nm{white-space:normal;overflow:visible;text-overflow:clip;line-height:1.2}
@@ -707,7 +710,7 @@ function presHTML(Mo,k){
   if(k==='pools')return`<div class="pools" style="width:1100px;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">${Mo.stand.map((st,i)=>poolBlock(Mo,st,i)).join('')}</div>`;
   if(k==='main')return tabBlock(Mo,Mo.tabs[0],true);
   if(k==='cls'){const [,...cls]=Mo.tabs;const sh=cls.filter(t=>t.triangular?t.matches.length>0:t.rounds.some(r=>r.matches.some(m=>!m.bye)));
-    return`<div style="display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap;max-width:1400px">${sh.map(t=>`<div>${tabBlock(Mo,t,true)}</div>`).join('')||'<p class="muted" style="font-size:20px">Pas de match de classement.</p>'}</div>`}
+    return`<div style="display:flex;gap:40px;align-items:flex-start">${sh.map(t=>`<div style="flex:1 1 auto;min-width:max-content">${tabBlock(Mo,t,true)}</div>`).join('')||'<p class="muted" style="font-size:20px">Pas de match de classement.</p>'}</div>`}
   const t=Mo.tabs[+k.slice(1)];return t?tabBlock(Mo,t,true):'';
 }
 const PRES_MAIN=15,PRES_CLS=10;
@@ -737,6 +740,7 @@ function presRender(){
     ov.innerHTML='<div class="pbar"></div><div class="pstage"><div class="pwrap"><div class="pcontent"></div></div></div>';
     document.body.appendChild(ov);placeOverlay(ov);
   }
+  ov.classList.toggle('stretch',UI.pres==='main'||UI.pres==='cls');
   const fs=!!document.fullscreenElement;
   ov.querySelector('.pbar').innerHTML=`<strong class="ptitle">${esc(S.settings.name||'Tournoi')} — ${esc(dShort(S.settings.date))}</strong>
     <span class="pviews">${views.map(v=>`<button class="pv ${v.k===UI.pres?'on':''}" data-pv="${v.k}">${v.l}</button>`).join('')}</span>
@@ -754,9 +758,17 @@ function fitPres(){
   const ov=document.getElementById('pres');if(!ov)return;
   const st=ov.querySelector('.pstage'),wr=ov.querySelector('.pwrap'),c=ov.querySelector('.pcontent');if(!st||!c)return;
   wr.style.transform='none';c.style.width='max-content';
-  const aw=st.clientWidth-16,ah=st.clientHeight-16,w=c.scrollWidth,h=c.scrollHeight;
+  const aw=st.clientWidth-16,ah=st.clientHeight-16;
+  let w=c.scrollWidth,h=c.scrollHeight;
   if(!w||!h||aw<50||ah<50)return;
-  const sc=Math.min(aw/w,ah/h,1.8);
+  const stretch=UI.pres==='main'||UI.pres==='cls';
+  let sc=Math.min(aw/w,ah/h,4);
+  // tableau principal / classement : on étire le tableau pour occuper ~90 % de la largeur de l'écran
+  if(stretch&&w*sc<aw*0.9){
+    c.style.width=Math.round(aw*0.92/sc)+'px';
+    h=c.scrollHeight;w=c.scrollWidth;
+    sc=Math.min(aw/w,ah/h,4);
+  }
   wr.style.width=w+'px';wr.style.transformOrigin='top left';
   wr.style.transform=`translate(${Math.max(0,(aw-w*sc)/2)+8}px,${Math.max(0,(ah-h*sc)/2)+8}px) scale(${sc})`;
 }
