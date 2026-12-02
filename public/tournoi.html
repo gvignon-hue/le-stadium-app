@@ -102,6 +102,7 @@ tr.out td{opacity:.45;text-decoration:line-through}
 #pdfwrap .bracket{overflow:visible}
 .match{background:var(--surface);border:1px solid var(--line);border-radius:8px;overflow:hidden}
 .match.next{background:#FFDFAD;border:2px solid #E8860B}
+.liv{font-size:11px;font-weight:700;color:#7A5C00;text-transform:uppercase;letter-spacing:.03em}
 .match.started{background:#FBF191;border:2px solid #C9A227}
 .mmain{display:flex;flex-direction:column}
 .mnum{display:flex;align-items:center;gap:4px;cursor:pointer}
@@ -189,6 +190,7 @@ input.hm{width:90px}
   .head-in{padding:24px 20px 0} main{padding:20px 12px 50px} section.card{padding:16px}
   .pair-conv{grid-template-columns:1fr} .pair-conv .acts{justify-content:flex-start}
 }
+  .pcom{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;background:#FDE68A;color:#78350F;font-size:12px;font-weight:600;vertical-align:middle}
 #pres{position:fixed;inset:0;z-index:1500;background:var(--bg,#EEF1F5);display:flex;flex-direction:column;overflow:hidden}
 #pres .pbar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:8px 14px;background:var(--court);color:#fff}
 #pres .ptitle{font-size:20px}
@@ -196,6 +198,9 @@ input.hm{width:90px}
 #pres .pact{display:flex;gap:6px}
 #pres .pv{font:inherit;font-size:14px;font-weight:600;padding:6px 12px;border-radius:8px;border:1px solid rgba(255,255,255,.5);background:transparent;color:#fff;cursor:pointer}
 #pres .pv.on{background:#fff;color:var(--court)}
+#pres .pprog{height:5px;background:rgba(0,0,0,.08)}
+#pres .pprog i{display:block;height:100%;width:0;background:var(--court);animation:pprog linear forwards}
+@keyframes pprog{from{width:0}to{width:100%}}
 #pres .pstage{flex:1;min-height:0;position:relative;overflow:hidden}
 #pres .pwrap{position:absolute;left:0;top:0}
 #pres .bracket{overflow:visible;padding:0}
@@ -673,6 +678,7 @@ function visRect(){
     return{top,height:Math.max(240,bottom-top)};
   }catch(e){return null}
 }
+const pcom=j=>j.com?`<span class="pcom">${esc(j.com)}</span>`:'';
 function placeOverlay(el){
   const put=()=>{
     if(!el.isConnected){try{window.parent.removeEventListener('scroll',put);window.parent.removeEventListener('resize',put)}catch(e){}return}
@@ -687,10 +693,8 @@ function placeOverlay(el){
 // Mode présentation : tableau entier mis à l'échelle de l'écran, modifiable (vainqueurs et scores)
 function presViews(Mo){
   const [main,...cls]=Mo.tabs;
-  const v=[{k:'all',l:'Tout le tournoi'}];
+  const v=[{k:'main',l:'Tableau principal'},{k:'cls',l:'Matchs de classement'},{k:'all',l:'Tout le tournoi'}];
   if(Mo.stand.length)v.push({k:'pools',l:'Poules'});
-  v.push({k:'main',l:'Tableau final'});
-  cls.filter(t=>t.triangular?t.matches.length>0:t.rounds.some(r=>r.matches.some(m=>!m.bye))).forEach((t,i)=>v.push({k:'c'+(Mo.tabs.indexOf(t)),l:tabTitle(t)}));
   return v;
 }
 function presHTML(Mo,k){
@@ -702,13 +706,32 @@ function presHTML(Mo,k){
   }
   if(k==='pools')return`<div class="pools" style="width:1100px;grid-template-columns:repeat(auto-fit,minmax(340px,1fr))">${Mo.stand.map((st,i)=>poolBlock(Mo,st,i)).join('')}</div>`;
   if(k==='main')return tabBlock(Mo,Mo.tabs[0],true);
+  if(k==='cls'){const [,...cls]=Mo.tabs;const sh=cls.filter(t=>t.triangular?t.matches.length>0:t.rounds.some(r=>r.matches.some(m=>!m.bye)));
+    return`<div style="display:flex;gap:40px;align-items:flex-start;flex-wrap:wrap;max-width:1400px">${sh.map(t=>`<div>${tabBlock(Mo,t,true)}</div>`).join('')||'<p class="muted" style="font-size:20px">Pas de match de classement.</p>'}</div>`}
   const t=Mo.tabs[+k.slice(1)];return t?tabBlock(Mo,t,true):'';
+}
+const PRES_MAIN=15,PRES_CLS=10;
+let presTimer=null;
+function presCycle(){
+  const Mo=model();const seq=[];
+  if(Mo.stand.length)seq.push(['pools',PRES_CLS]);
+  seq.push(['main',PRES_MAIN],['cls',PRES_CLS]);
+  return seq;
+}
+function presStep(){
+  clearTimeout(presTimer);presTimer=null;
+  if(!UI.pres||!UI.presAuto)return;
+  const seq=presCycle();let i=seq.findIndex(x=>x[0]===UI.pres);
+  if(i<0)i=0;
+  presTimer=setTimeout(function tick(){if(!UI.pres||!UI.presAuto)return;if(document.querySelector('input[data-k]')){presTimer=setTimeout(tick,3000);return}const s2=presCycle();const j=(s2.findIndex(x=>x[0]===UI.pres)+1)%s2.length;UI.pres=s2[j][0];render()},seq[i][1]*1000);
+  UI.presDur=seq[i][1];
 }
 function presRender(){
   let ov=document.getElementById('pres');
   if(!UI.pres){if(ov){if(document.fullscreenElement===ov)document.exitFullscreen().catch(()=>{});ov.remove()}return}
   const Mo=model(),views=presViews(Mo);
   if(!views.some(v=>v.k===UI.pres))UI.pres=views[0].k;
+  if(UI.presAuto&&UI.presShown!==UI.pres){UI.presShown=UI.pres;presStep()}else if(!UI.presAuto){clearTimeout(presTimer);presTimer=null;UI.presShown=null}
   if(!ov){
     ov=document.createElement('div');ov.id='pres';ov.className='noprint';
     ov.innerHTML='<div class="pbar"></div><div class="pstage"><div class="pwrap"><div class="pcontent"></div></div></div>';
@@ -717,10 +740,13 @@ function presRender(){
   const fs=!!document.fullscreenElement;
   ov.querySelector('.pbar').innerHTML=`<strong class="ptitle">${esc(S.settings.name||'Tournoi')} — ${esc(dShort(S.settings.date))}</strong>
     <span class="pviews">${views.map(v=>`<button class="pv ${v.k===UI.pres?'on':''}" data-pv="${v.k}">${v.l}</button>`).join('')}</span>
-    <span class="pact"><button class="pv" id="pFs">${fs?'Quitter le plein écran':'Plein écran'}</button><button class="pv close" id="pClose">Fermer ✕</button></span>`;
+    <span class="pact"><button class="pv ${UI.presAuto?'on':''}" id="pAuto" title="Alterne le tableau principal (${PRES_MAIN} s) et les matchs de classement (${PRES_CLS} s)">${UI.presAuto?'⏸ Défilement auto':'▶ Défilement auto'}</button><button class="pv" id="pFs">${fs?'Quitter le plein écran':'Plein écran'}</button><button class="pv close" id="pClose">Fermer ✕</button></span>`;
   ov.querySelector('.pcontent').innerHTML=presHTML(Mo,UI.pres);
-  ov.querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{UI.pres=b.dataset.pv;render()});
-  ov.querySelector('#pClose').onclick=()=>{UI.pres=null;render()};
+  let pb=ov.querySelector('.pprog');if(!pb){pb=document.createElement('div');pb.className='pprog';ov.insertBefore(pb,ov.querySelector('.pstage'))}
+  if(UI.presAuto){if(pb.dataset.v!==UI.pres+'|'+UI.presShown){pb.dataset.v=UI.pres+'|'+UI.presShown;pb.innerHTML='';const i=document.createElement('i');i.style.animationDuration=(UI.presDur||15)+'s';pb.appendChild(i)}}else{pb.innerHTML='';pb.dataset.v=''}
+  ov.querySelectorAll('[data-pv]').forEach(b=>b.onclick=()=>{UI.pres=b.dataset.pv;UI.presShown=null;render()});
+  ov.querySelector('#pAuto').onclick=()=>{UI.presAuto=!UI.presAuto;UI.presShown=null;render()};
+  ov.querySelector('#pClose').onclick=()=>{UI.pres=null;UI.presAuto=0;clearTimeout(presTimer);render()};
   ov.querySelector('#pFs').onclick=()=>{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else if(ov.requestFullscreen)ov.requestFullscreen().catch(()=>{UI.err='Plein écran indisponible ici : la vue occupe déjà tout l\'écran visible.';})};
   fitPres();
 }
@@ -1107,9 +1133,17 @@ function model(){
   const poolPlaces=[];let nxt=places.filter(p=>!p.bye).length+1;
   if(D.pools){const maxN=Math.max(...D.pools.map(x=>x.length));
     for(let r=(D.qual||0)+1;r<=maxN;r++)stand.forEach((st,i)=>{if(D.pools[i].length>=r)poolPlaces.push({place:nxt++,pair:st.complete?st.rows[r-1].id:'',label:`${rankTxt(r)} poule ${LET(i)}`})})}
-  const readyMatches=real.filter(x=>x.a&&x.b&&!x.winner&&!S.draw.started[x.id]).sort((a,b)=>a.time-b.time||a.court-b.court);
+  // Matchs en cours : automatique, par terrain le premier match non terminé dont l'heure est passée (le jour du tournoi)
+  const live=new Set();
+  {const n=new Date(),iso=n.getFullYear()+'-'+String(n.getMonth()+1).padStart(2,'0')+'-'+String(n.getDate()).padStart(2,'0'),nowMin=n.getHours()*60+n.getMinutes();
+   if(!S.settings.date||S.settings.date===iso){
+     const byCourt={};
+     real.filter(x=>x.a&&x.b&&!x.winner).sort((a,b)=>a.time-b.time).forEach(x=>{(byCourt[x.court]=byCourt[x.court]||[]).push(x)});
+     Object.values(byCourt).forEach(l=>{const f=l[0];if(f&&f.time<=nowMin)live.add(f.id)});
+   }}
+  const readyMatches=real.filter(x=>x.a&&x.b&&!x.winner&&!live.has(x.id)).sort((a,b)=>a.time-b.time||a.court-b.court);
   const nextIds=new Set(readyMatches.slice(0,4).map(x=>x.id));
-  return{M,list,real,tabs,places,pms,stand,poolPlaces,slots,nextIds};
+  return{M,list,real,tabs,places,pms,stand,poolPlaces,slots,nextIds,live};
 }
 function timeSelect(m,slots){
   return`<select data-tslot="${m.id}" aria-label="Heure M${m.num}">${slots.map(t=>`<option value="${t}" ${t===m.time?'selected':''}>${toHM(t)}</option>`).join('')}<option value="__other">Autre heure…</option></select>`;
@@ -1240,7 +1274,7 @@ function vPaires(){
         <td data-l="Présent"><input type="checkbox" data-confirmed="${p.id}" ${S.confirmed[p.id]?'checked':''} aria-label="Présence confirmée"></td>
         <td style="white-space:nowrap">${[0,1].map(k=>{const pk=p.id+'-'+k;return`<label style="display:flex;align-items:center;gap:5px;font-size:12px;margin:2px 0"><input type="checkbox" data-paid="${pk}" ${S.paid[pk]?'checked':''} aria-label="${esc(p.p[k].prenom)} a payé">${esc(p.p[k].prenom)}</label>`}).join('')}</td>
         <td class="num">${i+1}</td>
-        <td class="pn">${ts>=0?`<span class="ts">TS${ts+1}</span>`:''}<strong>${esc(p.p[0].nom)}</strong> ${esc(p.p[0].prenom)}<br><strong>${esc(p.p[1].nom)}</strong> ${esc(p.p[1].prenom)}</td>
+        <td class="pn">${ts>=0?`<span class="ts">TS${ts+1}</span>`:''}<strong>${esc(p.p[0].nom)}</strong> ${esc(p.p[0].prenom)}${pcom(p.p[0])}<br><strong>${esc(p.p[1].nom)}</strong> ${esc(p.p[1].prenom)}${pcom(p.p[1])}</td>
         <td class="num tel" style="white-space:nowrap;font-size:14px">${p.p.map(j=>j.tel?`<a href="tel:+${j.tel}" target="_top" style="color:inherit">${esc(j.prenom)} : ${telFR(j.tel)}</a>`:`<span class="muted">${esc(j.prenom)} : pas de numéro</span>`).join('<br>')}</td>
         <td class="muted" style="font-size:13px">${esc(cap(p.p[0].club))}${p.p[1].club!==p.p[0].club?'<br>'+esc(cap(p.p[1].club)):''}</td>
         <td class="num"><strong>${p.poids}</strong></td>
@@ -1254,6 +1288,7 @@ function vPaires(){
               <label class="f">Téléphone<input data-ef="${p.id}|${k}|tel" value="${p.p[k].tel?telFR(p.p[k].tel):''}"></label>
               <label class="f">Club<input data-ef="${p.id}|${k}|club" value="${esc(p.p[k].club)}"></label>
               <label class="f">Classement<input type="number" data-ef="${p.id}|${k}|cl" value="${p.p[k].cl??''}"></label>
+              <label class="f">Commentaire<input data-ef="${p.id}|${k}|com" value="${esc(p.p[k].com||'')}" placeholder="ex : licence à payer"></label>
             </div>`).join('')}
           </div>
           <p class="help" style="margin-top:8px">Remplacer les informations d'un joueur (par ex. une nouvelle personne qui prend la place d'un forfait) : sa place dans le tableau, son tirage et ses éventuels résultats déjà saisis ne changent pas.</p>
@@ -1268,7 +1303,8 @@ function vPaires(){
       ${[0,1].map(k=>`<div style="min-width:200px"><div class="muted" style="font-size:12px;margin-bottom:6px;font-weight:700">Joueur ${k+1}</div>
         <label class="f">Nom<input data-np="${k}|nom"></label><label class="f">Prénom<input data-np="${k}|prenom"></label>
         <label class="f">Téléphone<input data-np="${k}|tel"></label><label class="f">Club<input data-np="${k}|club"></label>
-        <label class="f">Classement<input type="number" data-np="${k}|cl"></label></div>`).join('')}
+        <label class="f">Classement<input type="number" data-np="${k}|cl"></label>
+        <label class="f">Commentaire<input data-np="${k}|com" placeholder="ex : licence à payer"></label></div>`).join('')}
       <div style="min-width:160px"><div class="muted" style="font-size:12px;margin-bottom:6px;font-weight:700">Paire</div>
         <label class="f">Poids (facultatif)<input type="number" data-np="poids"></label>
         <p class="help" style="margin-top:6px">Sans poids, la somme des deux classements est utilisée.</p></div>
@@ -1310,11 +1346,11 @@ function matchBox(Mo,m,showBye){
   }
   const can=m.a&&m.b,C=Number(S.settings.courts)||1,F=fmt();
   const scores=S.draw.scores[m.id];
-  const started=!!S.draw.started[m.id];
+  const started=Mo.live.has(m.id);
   const stateClass=m.winner?'done':started?'started':(can&&Mo.nextIds.has(m.id))?'next':'';
   return`<div class="match ${stateClass}">
     <div class="mmain">
-    <div class="meta"><span class="mnum"><input type="checkbox" class="noprint" data-started="${m.id}" ${started?'checked':''} aria-label="M${m.num} commencé">M${m.num}</span><span class="when">
+    <div class="meta"><span class="mnum">M${m.num}${started?' <span class="liv">en cours</span>':''}</span><span class="when">
       <select data-court="${m.id}" aria-label="Terrain M${m.num}">${Array.from({length:C},(_,i)=>`<option value="${i+1}" ${m.court===i+1?'selected':''}>Terrain ${i+1}</option>`).join('')}</select>
       ${timeSelect(m,Mo.slots)}</span></div>
     ${['a','b'].map((s,si)=>{const id=m[s];return`<div class="siderow"><button class="side ${m.winner&&m.winner===id?'win':''}" ${can?`data-win="${m.id}"`:'aria-disabled="true" tabindex="-1"'} ${id?`data-pid="${id}" title="${esc(label(byId(id)))}"`:''}><span class="nm">${id?seedNo(id):''}${sideLabel(Mo.M,m,s)}</span></button>${F.sets.map((_,ki)=>`<input class="score-side" inputmode="numeric" ${can?`data-sc="${m.id}|${ki}|${si}" value="${esc(scVal(scores,ki,si))}"`:'disabled'} aria-label="M${m.num} set ${ki+1} ${s==='a'?'A':'B'}">`).join('')}</div>`}).join('')}
@@ -1512,7 +1548,7 @@ function message(Mo,p,k,m,ch){
 
 function bind(){
   const q=(s,f)=>document.querySelectorAll(s).forEach(f);
-  const prb=document.getElementById('presBtn');if(prb)prb.onclick=()=>{UI.pres='all';render();const ov=document.getElementById('pres');if(ov&&ov.requestFullscreen)ov.requestFullscreen().catch(()=>{})};
+  const prb=document.getElementById('presBtn');if(prb)prb.onclick=()=>{UI.pres='main';UI.presAuto=1;UI.presShown=null;render();const ov=document.getElementById('pres');if(ov&&ov.requestFullscreen)ov.requestFullscreen().catch(()=>{})};
   q('[data-set]',el=>el.onchange=()=>{const k=el.dataset.set;let v=el.type==='number'?Number(el.value):el.value;
     if(k==='start'){const t=parseHM(v);if(t==null){UI.err='Heure invalide. Exemple : 9h00';render();return}v=toHM(t)}
     S.settings[k]=v;save();render()});
@@ -1524,7 +1560,7 @@ function bind(){
   const apb=document.getElementById('addPairBtn');if(apb)apb.onclick=()=>{UI.addPair=1;UI.addErr='';render()};
   const apc=document.getElementById('addPairCancel');if(apc)apc.onclick=()=>{UI.addPair=0;UI.addErr='';render()};
   const aps=document.getElementById('addPairSave');if(aps)aps.onclick=()=>{
-    const g=k=>{const o={};document.querySelectorAll(`[data-np^="${k}|"]`).forEach(i=>o[i.dataset.np.split('|')[1]]=i.value.trim());return{nom:(o.nom||'').toUpperCase(),prenom:cap(o.prenom||''),tel:normTel(o.tel||''),club:o.club||'',cl:o.cl?Number(o.cl):null,lic:''}};
+    const g=k=>{const o={};document.querySelectorAll(`[data-np^="${k}|"]`).forEach(i=>o[i.dataset.np.split('|')[1]]=i.value.trim());return{nom:(o.nom||'').toUpperCase(),prenom:cap(o.prenom||''),tel:normTel(o.tel||''),club:o.club||'',cl:o.cl?Number(o.cl):null,lic:'',com:o.com||''}};
     const p=[g(0),g(1)];
     if(!p[0].nom||!p[1].nom){UI.addErr='Renseignez au moins le nom des deux joueurs.';render();return}
     const pe=document.querySelector('[data-np="poids"]');
@@ -1599,7 +1635,6 @@ function bind(){
     if(conflict)S.draw.courts[conflict.id]=oldCourt;
     save();render();
   });
-  q('[data-started]',el=>el.onchange=()=>{if(el.checked)S.draw.started[el.dataset.started]=1;else delete S.draw.started[el.dataset.started];save();render()});
   q('[data-sent]',el=>el.addEventListener('click',()=>{S.sent[el.dataset.sent]=1;save();setTimeout(render,300)}));
   q('[data-reset-tpl]',el=>el.onclick=()=>{const k=el.dataset.resetTpl,def={tplSms:TPL_SMS,tplSmsGroup:TPL_SMS_GROUP,tplRelance:TPL_RELANCE}[k];if(!confirm('Revenir au message par défaut ? Votre texte actuel sera remplacé.'))return;S.settings[k]=def;save();render()});
   const d=document.getElementById('draw');if(d)d.onclick=()=>{if(S.draw&&!UI.redraw){UI.redraw=1;render();return}UI.redraw=0;if(makeDraw()){S.tab='tableau';UI.ok='Nouveau tirage effectué.';window.scrollTo(0,0)}save();render()};
@@ -1706,6 +1741,7 @@ async function exportPDF(btn){
   wrap.remove();render();
 }
 render();setSync('local');initSync();
+setInterval(()=>{const a=document.activeElement;if(S.draw&&(S.tab==='tableau'||UI.pres)&&!(a&&/INPUT|TEXTAREA|SELECT/.test(a.tagName))&&!document.querySelector('input[data-k]'))render()},60000);
 </script>
 </body>
 </html>
